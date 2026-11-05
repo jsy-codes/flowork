@@ -57,7 +57,7 @@ public class MentionService {
                 log.info("멘션 알림 발송 - to userId: {}",mentioned.getId());
                 //Activity Log 비동기 기록
                 eventPublisher.publishEvent(
-                        new ActivityLogEvent(mentioned.getId(), ActivityType.MENTION_RECEIVED, message.getId()));
+                        new ActivityLogEvent(mentioned.getId(),message.getChatRoom().getId(),ActivityType.MENTION_RECEIVED, message.getId()));
             });
 
         }

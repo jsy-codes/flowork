@@ -19,6 +19,8 @@ public class ActivityLog {
 
     private Long userId;
 
+    private Long roomId;
+
     @Enumerated(EnumType.STRING)
     private ActivityType type;
 

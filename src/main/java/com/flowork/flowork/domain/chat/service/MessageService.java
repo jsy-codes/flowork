@@ -45,7 +45,7 @@ public class MessageService {
 
         // MESSAGE_CREATED 이벤트 발행
         eventPublisher.publishEvent(
-                new ActivityLogEvent(senderId, ActivityType.MESSAGE_CREATED, message.getId()));
+                new ActivityLogEvent(senderId,roomId, ActivityType.MESSAGE_CREATED, message.getId()));
 
         return ChatMessageResponse.from(message);
     }

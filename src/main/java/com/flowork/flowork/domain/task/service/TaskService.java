@@ -48,10 +48,10 @@ public class TaskService {
                 .message(message)
                 .build();
         taskRepository.save(task);
-
+        Long roomId = (message!=null) ? message.getChatRoom().getId() : null;
         //TASK_CREATED ActivityLog 비동기 기록.
         eventPublisher.publishEvent(
-                new ActivityLogEvent(creatorId, ActivityType.TASK_CREATED, task.getId()));
+                new ActivityLogEvent(creatorId,roomId, ActivityType.TASK_CREATED, task.getId()));
         return TaskResponse.from(task);
 
     }
@@ -64,8 +64,10 @@ public class TaskService {
         task.updateStatus(status);
         //완료시 TASK_COMPLETED Activitylog 비동기적 기록
         if(status == TaskStatus.COMPLETED){
+            Long roomId = (task.getMessage() != null)
+                    ? task.getMessage().getChatRoom().getId() : null;
             eventPublisher.publishEvent(
-                    new ActivityLogEvent(userId, ActivityType.TASK_COMPLETED, task.getId()));
+                    new ActivityLogEvent(userId, roomId,ActivityType.TASK_COMPLETED, task.getId()));
         }
         return TaskResponse.from(task);
     }
