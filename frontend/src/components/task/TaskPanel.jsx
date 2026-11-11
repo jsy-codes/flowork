@@ -1,37 +1,49 @@
 import { useEffect, useState } from 'react';
 import { getRoomTasks, createTask, updateTaskStatus } from '../../api/task';
+import { getMembers } from '../../api/chat';
+
+const STATUS = {
+    PENDING: { label: '대기 중', color: '#f6ad55' },
+    IN_PROGRESS: { label: '진행 중', color: '#4299e1' },
+    COMPLETED: { label: '완료', color: '#48bb78' },
+};
 
 function TaskPanel({ roomId }) {
     const [tasks, setTasks] = useState([]);
+    const [members, setMembers] = useState([]);
     const [showCreate, setShowCreate] = useState(false);
     const [form, setForm] = useState({ title: '', assigneeId: '' });
 
     useEffect(() => {
         if (!roomId) return;
         getRoomTasks(roomId).then(({ data }) => setTasks(data));
+        getMembers(roomId).then(({ data }) => setMembers(data));
     }, [roomId]);
 
     const handleCreate = async () => {
         if (!form.title.trim() || !form.assigneeId) return;
-        const { data } = await createTask({ ...form, assigneeId: Number(form.assigneeId) });
-        setTasks([...tasks, data]);
-        setForm({ title: '', assigneeId: '' });
-        setShowCreate(false);
+        try {
+            const { data } = await createTask({
+                title: form.title,
+                roomId,
+                assigneeId: Number(form.assigneeId),
+            });
+            setTasks((prev) => [...prev, data]);
+            setForm({ title: '', assigneeId: '' });
+            setShowCreate(false);
+        } catch {
+            alert('Task 생성에 실패했습니다.');
+        }
     };
 
     const handleStatusChange = async (taskId, status) => {
-        const { data } = await updateTaskStatus(taskId, status);
-        setTasks(tasks.map((t) => (t.id === taskId ? data : t)));
+        try {
+            const { data } = await updateTaskStatus(taskId, status);
+            setTasks((prev) => prev.map((t) => (t.id === taskId ? data : t)));
+        } catch {
+            alert('상태 변경에 실패했습니다.');
+        }
     };
-
-    const statusGroups = {
-        PENDING: tasks.filter((t) => t.status === 'PENDING'),
-        IN_PROGRESS: tasks.filter((t) => t.status === 'IN_PROGRESS'),
-        COMPLETED: tasks.filter((t) => t.status === 'COMPLETED'),
-    };
-
-    const statusLabel = { PENDING: '대기 중', IN_PROGRESS: '진행 중', COMPLETED: '완료' };
-    const statusColor = { PENDING: '#f6ad55', IN_PROGRESS: '#4299e1', COMPLETED: '#48bb78' };
 
     return (
         <div style={styles.container}>
@@ -42,32 +54,49 @@ function TaskPanel({ roomId }) {
 
             {showCreate && (
                 <div style={styles.createBox}>
-                    <input style={styles.input} placeholder="Task 제목" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-                    <input style={styles.input} placeholder="담당자 ID" value={form.assigneeId} onChange={(e) => setForm({ ...form, assigneeId: e.target.value })} />
+                    <input
+                        style={styles.input}
+                        placeholder="Task 제목"
+                        value={form.title}
+                        onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    />
+                    <select
+                        style={styles.input}
+                        value={form.assigneeId}
+                        onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
+                    >
+                        <option value="">담당자 선택</option>
+                        {members.map((m) => (
+                            <option key={m.id} value={m.id}>{m.username}</option>
+                        ))}
+                    </select>
                     <button style={styles.createBtn} onClick={handleCreate}>생성</button>
                 </div>
             )}
 
-            {Object.entries(statusGroups).map(([status, items]) => (
-                <div key={status} style={styles.group}>
-                    <div style={{ ...styles.groupLabel, color: statusColor[status] }}>{statusLabel[status]} ({items.length})</div>
-                    {items.map((task) => (
-                        <div key={task.id} style={styles.taskItem}>
-                            <span style={styles.taskTitle}>{task.title}</span>
-                            <span style={styles.assignee}>@{task.assigneeUsername}</span>
-                            <select
-                                style={styles.select}
-                                value={task.status}
-                                onChange={(e) => handleStatusChange(task.id, e.target.value)}
-                            >
-                                <option value="PENDING">대기 중</option>
-                                <option value="IN_PROGRESS">진행 중</option>
-                                <option value="COMPLETED">완료</option>
-                            </select>
-                        </div>
-                    ))}
-                </div>
-            ))}
+            {Object.entries(STATUS).map(([status, { label, color }]) => {
+                const items = tasks.filter((t) => t.status === status);
+                return (
+                    <div key={status} style={styles.group}>
+                        <div style={{ ...styles.groupLabel, color }}>{label} ({items.length})</div>
+                        {items.map((task) => (
+                            <div key={task.id} style={styles.taskItem}>
+                                <span style={styles.taskTitle}>{task.title}</span>
+                                <span style={styles.assignee}>@{task.assigneeUsername}</span>
+                                <select
+                                    style={styles.select}
+                                    value={task.status}
+                                    onChange={(e) => handleStatusChange(task.id, e.target.value)}
+                                >
+                                    {Object.entries(STATUS).map(([value, { label: l }]) => (
+                                        <option key={value} value={value}>{l}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        ))}
+                    </div>
+                );
+            })}
         </div>
     );
 }
@@ -81,7 +110,7 @@ const styles = {
     input: { display: 'block', width: '100%', padding: '8px', marginBottom: '8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '13px', boxSizing: 'border-box' },
     createBtn: { width: '100%', padding: '8px', background: '#4f46e5', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '13px' },
     group: { marginBottom: '16px' },
-    groupLabel: { fontWeight: 'bold', fontSize: '12px', marginBottom: '8px', textTransform: 'uppercase' },
+    groupLabel: { fontWeight: 'bold', fontSize: '12px', marginBottom: '8px' },
     taskItem: { background: '#f9f9f9', borderRadius: '8px', padding: '10px', marginBottom: '6px' },
     taskTitle: { display: 'block', fontSize: '13px', fontWeight: '500', marginBottom: '4px' },
     assignee: { fontSize: '11px', color: '#888' },
