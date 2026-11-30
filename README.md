@@ -12,9 +12,12 @@
 - [주요 기능](#주요-기능)
 - [기술 스택](#기술-스택)
 - [시스템 아키텍처](#시스템-아키텍처)
+- [화면](#화면)
+- [설계 결정](#설계-결정)
 - [ERD](#erd)
 - [API 명세](#api-명세)
 - [실행 방법](#실행-방법)
+- [테스트](#테스트)
 - [배포](#배포)
 - [프로젝트 구조](#프로젝트-구조)
 
@@ -108,6 +111,41 @@ MySQL
 
 ---
 
+## 화면
+
+| 로그인 | 채팅 |
+|---|---|
+| ![login](docs/images/login.png) | ![chat](docs/images/chatRoom.png) |
+
+| 팀 기여 대시보드 | CSV Export |
+|---|---|
+| ![dashboard](docs/images/dashboard.png) | ![csv](docs/images/csvExport.png) |
+
+---
+
+## 설계 결정
+
+**1. 기여도는 방(room) 단위로 집계한다**
+`ActivityLog`에 `room_id`를 두고 `GROUP BY (user_id, type)` 한 번으로 방 멤버 전체를 집계합니다.
+같은 유저가 여러 방에 있어도 다른 방의 활동이 섞이지 않습니다. 멤버 수만큼 쿼리가 늘어나는 N+1도 없습니다.
+
+**2. 되돌릴 수 있는 지표는 로그가 아니라 현재 상태로 계산한다**
+Task를 완료했다가 진행중으로 되돌릴 수 있으므로, "완료 Task 수"는 로그를 세지 않고 현재 `COMPLETED` 상태인 Task에서 계산합니다.
+`ActivityLog`는 이력(append-only)으로만 남깁니다.
+
+**3. 로그는 커밋 이후에 비동기로 기록한다**
+`@TransactionalEventListener(AFTER_COMMIT)` + `@Async`로 기록하므로 트랜잭션이 롤백되면 유령 로그가 남지 않고,
+로그 저장이 실패해도 메시지·Task 처리에는 영향이 없습니다. 이벤트에는 ID와 enum만 담아 비동기 시점의 Lazy 로딩 문제를 피했습니다.
+
+**4. 캐시는 쓰기 이후에 무효화하고, Redis 장애 시 DB로 대체한다**
+집계 결과는 Redis에 캐싱(TTL 10분)합니다. 로그 저장과 Task 상태 변경이 커밋된 뒤에 해당 방의 캐시만 지웁니다.
+`CacheErrorHandler`로 Redis 장애 시에도 DB 조회로 응답합니다.
+
+**5. 점수가 아니라 breakdown을 공개한다**
+단일 점수 대신 메시지·멘션·Task 생성/완료를 항목별로 보여 줘서, 점수 최적화 행동이 드러나도록 했습니다.
+
+---
+
 ## ERD
 
 | 테이블 | 주요 컬럼 |
@@ -117,8 +155,8 @@ MySQL
 | chat_room_member | id, chat_room_id, user_id, role, joined_at |
 | message | id, chat_room_id, sender_id, content, created_at |
 | mention | id, message_id, mentioner_id, mentioned_id, created_at |
-| task | id, title, assignee_id, message_id, status, created_at, completed_at |
-| activity_log | id, user_id, type, reference_id, created_at |
+| task | id, title, chat_room_id, assignee_id, message_id, status, created_at, completed_at |
+| activity_log | id, user_id, room_id, type, reference_id, created_at |
 
 ---
 
@@ -177,14 +215,21 @@ MySQL
 **1. 인프라 실행 (MySQL + Redis)**
 ```bash
 docker-compose up -d
+# MySQL: localhost:3308, Redis: localhost:6380
 ```
 
 **2. 백엔드 실행**
 ```bash
-cd flowork
 ./gradlew bootRun
 # http://localhost:8080
 ```
+로컬 실행 시 데모 데이터가 자동 생성됩니다. (`DataInitializer`, prod/test 프로필에서는 실행되지 않음)
+
+| 계정 | 이메일 | 비밀번호 |
+|---|---|---|
+| alice | alice@flowork.dev | password1234 |
+| bob | bob@flowork.dev | password1234 |
+| carol | carol@flowork.dev | password1234 |
 
 **3. 프론트엔드 실행**
 ```bash
@@ -196,7 +241,7 @@ npm run dev
 
 ### 환경변수 설정
 
-`application.yml`
+`application.yml` (로컬 기본값: MySQL 3308, Redis 6380)
 ```yaml
 jwt:
   secret: your-secret-key-at-least-32-characters
@@ -208,6 +253,24 @@ jwt:
 ```
 VITE_API_URL=http://localhost:8080/api
 ```
+
+---
+
+## 테스트
+
+MySQL/Redis 없이 실행됩니다. (H2 in-memory + 테스트용 로컬 캐시)
+
+```bash
+./gradlew test
+```
+
+| 검증 내용 |
+|---|
+| 완료 Task 수가 현재 상태를 따른다 (완료 → 되돌리면 차감, 로그 이력은 유지) |
+| 같은 유저가 두 방에 있어도 기여 집계가 방별로 분리된다 |
+| 팀 건강도(health)도 방 단위로 집계된다 |
+| 트랜잭션이 롤백되면 `activity_log`에 기록이 남지 않는다 |
+| 방 멤버가 아닌 유저는 Task 담당자로 지정할 수 없다 |
 
 ---
 
@@ -246,30 +309,32 @@ JWT_SECRET=
 ## 프로젝트 구조
 
 ```
-flowork/                          # 백엔드 (Spring Boot)
-├── src/main/java/com/flowork/
-│   ├── common/config/            # Redis, Async 설정
+.                                 # 백엔드 (Spring Boot)
+├── src/main/java/com/flowork/flowork/
+│   ├── common/
+│   │   ├── config/               # Redis, Cache, Async 설정
+│   │   └── init/                 # 로컬 데모 데이터 (DataInitializer)
 │   ├── domain/
 │   │   ├── activity/             # ActivityLog 이벤트 수집
 │   │   ├── chat/                 # 채팅방, 메시지, 멘션
-│   │   ├── contribution/         # 기여 집계 대시보드
+│   │   ├── contribution/         # 기여 집계 + 캐시 무효화(evictor)
 │   │   ├── task/                 # Task 관리
 │   │   └── user/                 # 사용자, 인증
-│   └── security/                 # JWT, Spring Security
+│   ├── security/                 # JWT, Spring Security, STOMP 인증
+│   └── socket/config/            # WebSocket 설정
+├── src/test/                     # 통합 테스트 (H2)
 │
-frontend/                         # 프론트엔드 (React + Vite)
-├── src/
-│   ├── api/                      # Axios 인스턴스, API 함수
-│   ├── store/                    # Zustand 전역 상태
-│   ├── hooks/                    # useWebSocket
-│   ├── pages/                    # 라우팅 페이지
-│   └── components/               # 재사용 컴포넌트
-│       ├── chat/
-│       ├── task/
-│       └── dashboard/
+├── frontend/                     # 프론트엔드 (React + Vite)
+│   └── src/
+│       ├── api/                  # Axios 인스턴스, API 함수
+│       ├── store/                # Zustand 전역 상태
+│       ├── hooks/                # useWebSocket
+│       ├── pages/                # 라우팅 페이지
+│       └── components/           # chat / task / dashboard
 │
-docker-compose.yml                # 로컬 개발용
-docker-compose.prod.yml           # 운영 배포용
+├── docs/images/                  # 화면·검증 캡처
+├── docker-compose.yml            # 로컬 개발용 (MySQL, Redis)
+└── docker-compose.prod.yml       # 운영 배포용
 ```
 
 ---
