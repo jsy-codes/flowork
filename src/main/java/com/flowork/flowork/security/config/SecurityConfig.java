@@ -42,8 +42,7 @@ public class SecurityConfig {
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/ws/**").permitAll()  // 이 줄 추가.
+                        .requestMatchers("/api/auth/**", "/ws/**", "/error").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(

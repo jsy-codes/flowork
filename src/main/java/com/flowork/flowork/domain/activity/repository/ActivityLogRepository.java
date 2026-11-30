@@ -18,6 +18,12 @@ public interface ActivityLogRepository extends JpaRepository<ActivityLog,Long> {
 
     long countByUserIdAndType(Long userId, ActivityType type); // contribution 추가
 
+    // 방 단위 집계 (health용)
+    long countByRoomIdAndType(Long roomId, ActivityType type);
+
+    @Query("SELECT DISTINCT a.userId FROM ActivityLog a WHERE a.roomId = :roomId AND a.type = :type")
+    List<Long> findDistinctUserIdsByRoomIdAndType(@Param("roomId") Long roomId, @Param("type") ActivityType type);
+
     @Query("SELECT a.userId, a.type, COUNT(a) FROM ActivityLog a "+
     "WHERE a.roomId = :roomId GROUP BY a.userId,a.type")
     List<Object[]> countGroupByUserAndType(@Param("roomId") Long roomId);

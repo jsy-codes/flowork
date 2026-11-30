@@ -53,11 +53,9 @@ public class ContributionService {
                 .map(m -> m.getUser())
                 .toList();
 
-        // 전체 메시지 수
-        long totalMessages = members.stream()
-                .mapToLong(user -> activityLogRepository
-                        .countByUserIdAndType(user.getId(), ActivityType.MESSAGE_CREATED))
-                .sum();
+        // 전체 메시지 수 (이 방 기준 1쿼리)
+        long totalMessages = activityLogRepository
+                .countByRoomIdAndType(roomId, ActivityType.MESSAGE_CREATED);
 
         // Task 통계
         List<Task> allTasks = taskRepository.findByChatRoom(room);
@@ -69,11 +67,11 @@ public class ContributionService {
                 .mapToLong(Task::getDurationMinutes)
                 .average();
 
-        // 활동한 멤버 수 — MESSAGE_CREATED 또는 TASK_COMPLETED 있는 멤버
-        long activeMemberCount = members.stream()
-                .filter(user ->
-                        activityLogRepository.countByUserIdAndType(
-                                user.getId(), ActivityType.MESSAGE_CREATED) > 0)
+        // 활동한 멤버 수 — 이 방에서 메시지를 보낸 멤버 (1쿼리)
+        Set<Long> memberIds = members.stream().map(User::getId).collect(Collectors.toSet());
+        long activeMemberCount = activityLogRepository
+                .findDistinctUserIdsByRoomIdAndType(roomId, ActivityType.MESSAGE_CREATED).stream()
+                .filter(memberIds::contains)
                 .count();
 
         double completionRate = allTasks.isEmpty() ? 0.0
@@ -150,31 +148,38 @@ public class ContributionService {
         ChatRoom room = chatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 채팅방입니다."));
 
-        // 쿼리 1번: userId → (type → count)
+        // 로그 집계: userId → (type → count)   (TASK_COMPLETED는 아래에서 안 씀)
         Map<Long, Map<ActivityType, Long>> counts = new HashMap<>();
         for (Object[] row : activityLogRepository.countGroupByUserAndType(roomId)) {
             counts.computeIfAbsent((Long) row[0], k -> new EnumMap<>(ActivityType.class))
                     .put((ActivityType) row[1], (Long) row[2]);
         }
 
-        // 쿼리 1번: 완료 Task → 담당자별 평균 소요시간
-        Map<Long, Double> avgMinutes = taskRepository.findCompletedByChatRoom(room).stream()
-                .filter(t -> t.getDurationMinutes() != null)
-                .collect(Collectors.groupingBy(
-                        t -> t.getAssignee().getId(),     // 프록시 getId()는 쿼리 안 나감
-                        Collectors.averagingLong(Task::getDurationMinutes)));
+        // 현재 COMPLETED인 Task를 담당자별로 묶기
+        Map<Long, List<Task>> completedByAssignee =
+                taskRepository.findCompletedByChatRoom(room).stream()
+                        .collect(Collectors.groupingBy(t -> t.getAssignee().getId()));
 
-        return chatRoomMemberRepository.findByChatRoom(room).stream()   // @EntityGraph로 user 포함
+        return chatRoomMemberRepository.findByChatRoom(room).stream()
                 .map(ChatRoomMember::getUser)
                 .map(user -> {
                     Map<ActivityType, Long> c = counts.getOrDefault(user.getId(), Map.of());
+                    List<Task> done = completedByAssignee.getOrDefault(user.getId(), List.of());
+
+                    OptionalDouble avg = done.stream()
+                            .map(Task::getDurationMinutes)
+                            .filter(Objects::nonNull)
+                            .mapToLong(Long::longValue)
+                            .average();
+
                     return new ContributionResponse(
-                            user.getId(), user.getUsername(),
+                            user.getId(),
+                            user.getUsername(),
                             c.getOrDefault(ActivityType.MESSAGE_CREATED, 0L),
                             c.getOrDefault(ActivityType.MENTION_RECEIVED, 0L),
                             c.getOrDefault(ActivityType.TASK_CREATED, 0L),
-                            c.getOrDefault(ActivityType.TASK_COMPLETED, 0L),
-                            avgMinutes.get(user.getId()));
+                            done.size(),                                   // ← 로그가 아닌 현재 상태
+                            avg.isPresent() ? avg.getAsDouble() : null);
                 })
                 .toList();
     }

@@ -10,7 +10,7 @@ import java.util.List;
 
 public interface ChatRoomMemberRepository extends JpaRepository<ChatRoomMember, Long> {
     //char member List.
-    @EntityGraph(attributePaths = "users")
+    @EntityGraph(attributePaths = "user")
     List<ChatRoomMember> findByChatRoom(ChatRoom chatRoom);
     // participating check
     boolean existsByChatRoomAndUser(ChatRoom chatRoom, User user);
