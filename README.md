@@ -1,8 +1,19 @@
 # Flowork
 
+[![CI](https://github.com/jsy-codes/flowork/actions/workflows/ci.yml/badge.svg)](https://github.com/jsy-codes/flowork/actions/workflows/ci.yml)
+
 > GitHub은 코드 기여를 측정한다. Flowork는 팀 기여를 측정한다.
 
 채팅, Task, 활동 기록을 하나의 흐름으로 통합해 팀 기여 구조를 자동 생성하는 협업 플랫폼입니다.
+
+---
+
+## 한눈에 보기
+
+- **무엇을**: 채팅, Task, 활동 기록을 하나로 묶어 팀원별 기여를 자동 집계하는 협업 플랫폼
+- **어떻게**: Spring Boot + STOMP 실시간 채팅, 커밋 후 비동기 이벤트로 활동 로그 수집, Redis 캐시 집계
+- **무엇을 신경 썼나**: 집계 숫자가 틀리지 않도록 방 단위 분리 · 상태 기준 계산 · 롤백 시 로그 없음을 통합 테스트로 고정 ([설계 결정](#설계-결정), [테스트](#테스트))
+- **직접 돌려 보기**: `docker-compose up -d` → `./gradlew bootRun` → 데모 계정으로 로그인 ([실행 방법](#실행-방법))
 
 ---
 
@@ -19,6 +30,7 @@
 - [실행 방법](#실행-방법)
 - [테스트](#테스트)
 - [배포](#배포)
+- [회고](#회고)
 - [프로젝트 구조](#프로젝트-구조)
 
 ---
@@ -87,6 +99,19 @@
 ---
 
 ## 시스템 아키텍처
+
+```mermaid
+flowchart LR
+    FE["React + Vite"] -- "REST" --> API["Spring Boot"]
+    FE -- "STOMP / SockJS" --> API
+    API --> DB[("MySQL")]
+    API --> R[("Redis")]
+    API -. "이벤트 발행" .-> AL["ActivityLogService"]
+    AL -- "AFTER_COMMIT + @Async 저장" --> DB
+    AL -- "캐시 무효화" --> R
+```
+
+구성 요소 상세
 
 ```
 Frontend (React + Vite)
@@ -241,13 +266,13 @@ npm run dev
 
 ### 환경변수 설정
 
-`application.yml` (로컬 기본값: MySQL 3308, Redis 6380)
-```yaml
-jwt:
-  secret: your-secret-key-at-least-32-characters
-  access-token-expiration-ms: 1800000
-  refresh-token-expiration-ms: 604800000
-```
+`application.yml`의 값은 **로컬 개발 전용 기본값**이며, 아래 환경변수로 덮어씁니다. (운영은 `.env`, 배포 항목 참고)
+
+| 환경변수 | 설명 | 로컬 기본값 |
+|---|---|---|
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | MySQL 접속 정보 | localhost:3308 / root / 개발용 |
+| `REDIS_HOST` | Redis 호스트 | localhost (포트 6380) |
+| `JWT_SECRET` | JWT 서명 키 (32자 이상) | 개발용 값 |
 
 `frontend/.env.local`
 ```
@@ -336,6 +361,29 @@ JWT_SECRET=
 ├── docker-compose.yml            # 로컬 개발용 (MySQL, Redis)
 └── docker-compose.prod.yml       # 운영 배포용
 ```
+
+---
+
+## 회고
+
+### 겪은 문제와 해결
+| 문제 | 원인 | 해결 | 검증 |
+|---|---|---|---|
+| 방마다 기여가 섞여 집계됨 | `ActivityLog`에 방 정보가 없었음 | `roomId` 추가, `GROUP BY` 1회 집계 | 통합 테스트 + MySQL 직접 확인 |
+| 완료했다가 되돌려도 완료 수가 안 줄어듦 | 로그 개수로 완료 수를 셌음 | 현재 Task 상태로 계산, 로그는 이력으로만 유지 | 통합 테스트 |
+| 롤백돼도 로그가 남을 수 있음 | 커밋 전에 이벤트를 처리함 | `AFTER_COMMIT` + `fallbackExecution` | 롤백 테스트 |
+| 팀 건강도(health)가 모든 방을 합산 | 위와 같은 방 단위 누락, 멤버별 N+1 | 방 단위 쿼리 2회로 변경 | 통합 테스트 + MySQL 직접 확인 |
+
+### 배운 점
+- 화면이 정상이어도 **숫자는 틀릴 수 있습니다.** 그래서 집계 결과 자체를 테스트로 고정했습니다.
+- 같은 종류의 누락(방 단위 분리)이 두 곳에 있었습니다. 하나를 고치면 같은 패턴을 전수 확인해야 합니다.
+- 이벤트와 비동기는 **트랜잭션 경계**와 함께 설계해야 합니다. 커밋 전후 어느 쪽에서 실행되느냐로 결과가 달라집니다.
+- 로그 기반 집계는 소급되지 않습니다. 로그를 도입하기 전 데이터는 집계에 잡히지 않습니다.
+
+### 한계와 다음 단계
+- 아직 실제 서버에 배포하지 않았습니다. (Docker 배포 파일까지 준비)
+- 통합 테스트는 H2로 돌립니다. MySQL 고유 동작은 직접 확인했고, 이후 Testcontainers로 옮길 계획입니다.
+- Redis 장애 시 DB로 대체하는 동작과 쿼리 수 전후 비교는 아직 측정하지 않았습니다.
 
 ---
 
