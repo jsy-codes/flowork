@@ -15,7 +15,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/rooms/{roomId}")
 @RequiredArgsConstructor
-public class ContirubutionController {
+public class ContributionController {
     private final ContributionService contributionService;
 
     /** 멤버별 기여 breakdown */
