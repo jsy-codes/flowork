@@ -72,7 +72,7 @@
 ### 팀 기여 대시보드
 - 멤버별 활동 breakdown (메시지 수, 멘션 수, Task 생성/완료)
 - 팀 건강도 지표 (완료율, 평균 소요 시간, 활동 멤버 수)
-- Redis 캐싱으로 집계 성능 최적화
+- 집계 결과를 Redis에 캐싱 (TTL 10분, 쓰기 커밋 후 방 단위 무효화)
 - CSV Export로 기여 리포트 다운로드
 
 ### 인증
@@ -320,7 +320,7 @@ MYSQL_PASSWORD=
 JWT_SECRET=
 ```
 
-### AWS EC2 배포 순서
+### AWS EC2 배포 순서 (가이드, 실제 배포는 하지 않음)
 ```
 1. EC2 인스턴스 생성 (Ubuntu 22.04, t2.micro 이상)
 2. Docker, Docker Compose 설치
