@@ -13,6 +13,10 @@ import java.util.Date;
 @Component
 public class JwtTokenProvider {
 
+    private static final String CLAIM_TYPE = "type";
+    private static final String TYPE_ACCESS = "access";
+    private static final String TYPE_REFRESH = "refresh";
+
     private final SecretKey key;
     private final long accessTokenExpMs;
     private final long refreshTokenExpMs;
@@ -28,18 +32,19 @@ public class JwtTokenProvider {
     }
 
     public String generateAccessToken(Long userId, String email) {
-        return buildToken(userId, email, accessTokenExpMs);
+        return buildToken(userId, email, accessTokenExpMs, TYPE_ACCESS);
     }
 
     public String generateRefreshToken(Long userId, String email) {
-        return buildToken(userId, email, refreshTokenExpMs);
+        return buildToken(userId, email, refreshTokenExpMs, TYPE_REFRESH);
     }
 
-    private String buildToken(Long userId, String email, long expMs) {
+    private String buildToken(Long userId, String email, long expMs, String type) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(String.valueOf(userId))   // 0.12.x: setSubject =>subject
                 .claim("email", email)
+                .claim(CLAIM_TYPE, type)
                 .issuedAt(now)                     // 0.12.x: setIssuedAt =>issuedAt
                 .expiration(new Date(now.getTime() + expMs)) // 0.12.x: setExpiration=> expiration
                 .signWith(key)                     // 0.12.x: key만 넘기면 알고리즘 자동
@@ -64,6 +69,16 @@ public class JwtTokenProvider {
             log.warn("유효하지 않은 JWT: {}", e.getMessage());
         }
         return false;
+    }
+
+    /** API 인증·WebSocket 연결에는 Access Token만 허용한다. */
+    public boolean validateAccessToken(String token) {
+        return validateToken(token) && TYPE_ACCESS.equals(getClaims(token).get(CLAIM_TYPE, String.class));
+    }
+
+    /** 재발급에는 Refresh Token만 허용한다. */
+    public boolean validateRefreshToken(String token) {
+        return validateToken(token) && TYPE_REFRESH.equals(getClaims(token).get(CLAIM_TYPE, String.class));
     }
 
     private Claims getClaims(String token) {
