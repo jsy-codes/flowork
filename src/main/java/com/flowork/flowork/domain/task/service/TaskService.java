@@ -64,8 +64,10 @@ public class TaskService {
         Task task = taskRepository.findById(taskId)
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 Task입니다."));
 
-        TaskStatus before = task.getStatus();
         Long roomId = task.getChatRoom().getId();
+        validateMember(task.getChatRoom(), userService.findById(userId), "방 멤버만 Task 상태를 바꿀 수 있습니다.");
+
+        TaskStatus before = task.getStatus();
 
         task.updateStatus(status);
 

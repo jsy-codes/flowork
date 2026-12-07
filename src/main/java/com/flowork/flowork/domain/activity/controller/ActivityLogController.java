@@ -2,6 +2,7 @@ package com.flowork.flowork.domain.activity.controller;
 
 import com.flowork.flowork.domain.activity.entity.ActivityType;
 import com.flowork.flowork.domain.activity.service.ActivityLogService;
+import com.flowork.flowork.domain.chat.service.ChatRoomService;
 import com.flowork.flowork.security.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +18,7 @@ import java.util.Map;
 public class ActivityLogController {
 
     private final ActivityLogService activityLogService;
+    private final ChatRoomService chatRoomService;
 
     /** 내 활동 집계. */
     @GetMapping("/activity/my")
@@ -29,7 +31,9 @@ public class ActivityLogController {
     @GetMapping("/rooms/{roomId}/activity")
     public ResponseEntity<Map<Long, Map<ActivityType, Long>>> getRoomActivity(
             @PathVariable Long roomId,
-            @RequestParam List<Long> userIds) {
+            @RequestParam List<Long> userIds,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        chatRoomService.assertMember(roomId, userDetails.getUserId());
         return ResponseEntity.ok(activityLogService.getRoomActivitySummary(userIds));
     }
 }

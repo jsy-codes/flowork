@@ -12,6 +12,8 @@ public interface ChatRoomMemberRepository extends JpaRepository<ChatRoomMember, 
     //char member List.
     @EntityGraph(attributePaths = "user")
     List<ChatRoomMember> findByChatRoom(ChatRoom chatRoom);
+    // 방 id / 유저 id로 참여 여부 확인 (권한 체크용)
+    boolean existsByChatRoomIdAndUserId(Long roomId, Long userId);
     // participating check
     boolean existsByChatRoomAndUser(ChatRoom chatRoom, User user);
     //내가 참여한 채팅방 list.

@@ -1,5 +1,6 @@
 package com.flowork.flowork.security;
 
+import com.flowork.flowork.domain.chat.repository.ChatRoomMemberRepository;
 import com.flowork.flowork.security.jwt.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +11,7 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
@@ -24,6 +26,10 @@ public class StompChannelInterceptor implements ChannelInterceptor {
     private final JwtTokenProvider jwtTokenProvider;
     private final CustomUserDetailsService userDetailsService;
     private final RedisTemplate<String, String> redisTemplate;
+    private final ChatRoomMemberRepository chatRoomMemberRepository;
+
+    private static final String ROOM_TOPIC = "/topic/room.";
+    private static final String USER_TOPIC = "/topic/user.";
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -37,7 +43,7 @@ public class StompChannelInterceptor implements ChannelInterceptor {
             String token = extractToken(accessor);
             log.info("WS CONNECT 시도 - token: {}", token != null ? "있음" : "없음");
 
-            if (token == null || !jwtTokenProvider.validateToken(token)) {
+            if (token == null || !jwtTokenProvider.validateAccessToken(token)) {
                 throw new IllegalArgumentException("유효하지 않은 토큰입니다.");
             }
 
@@ -57,6 +63,11 @@ public class StompChannelInterceptor implements ChannelInterceptor {
             log.info("유저 온라인 상태 기록 - userId: {}", userId);
         }
 
+        // SUBSCRIBE 시 구독 권한 검사: 방 토픽은 멤버만, 개인 토픽은 본인만
+        if (StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
+            authorizeSubscription(accessor);
+        }
+
         // DISCONNECT 시 온라인 상태 제거
         if (StompCommand.DISCONNECT.equals(accessor.getCommand())) {
             if (accessor.getUser() instanceof UsernamePasswordAuthenticationToken auth) {
@@ -68,6 +79,36 @@ public class StompChannelInterceptor implements ChannelInterceptor {
         }
 
         return message;
+    }
+
+    private void authorizeSubscription(StompHeaderAccessor accessor) {
+        String destination = accessor.getDestination();
+        if (!(accessor.getUser() instanceof UsernamePasswordAuthenticationToken auth)
+                || !(auth.getPrincipal() instanceof CustomUserDetails userDetails)) {
+            throw new AccessDeniedException("인증되지 않은 구독 요청입니다.");
+        }
+        Long userId = userDetails.getUserId();
+
+        if (destination != null && destination.startsWith(ROOM_TOPIC)) {
+            Long roomId = parseId(destination, ROOM_TOPIC);
+            if (!chatRoomMemberRepository.existsByChatRoomIdAndUserId(roomId, userId)) {
+                throw new AccessDeniedException("채팅방 멤버만 구독할 수 있습니다.");
+            }
+        } else if (destination != null && destination.startsWith(USER_TOPIC)) {
+            if (!userId.equals(parseId(destination, USER_TOPIC))) {
+                throw new AccessDeniedException("다른 사용자의 알림 채널은 구독할 수 없습니다.");
+            }
+        } else {
+            throw new AccessDeniedException("허용되지 않은 구독 경로입니다: " + destination);
+        }
+    }
+
+    private Long parseId(String destination, String prefix) {
+        try {
+            return Long.parseLong(destination.substring(prefix.length()));
+        } catch (NumberFormatException e) {
+            throw new AccessDeniedException("잘못된 구독 경로입니다: " + destination);
+        }
     }
 
     private String extractToken(StompHeaderAccessor accessor) {

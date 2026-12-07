@@ -11,6 +11,7 @@ import com.flowork.flowork.domain.chat.repository.ChatRoomRepository;
 import com.flowork.flowork.domain.user.entity.User;
 import com.flowork.flowork.domain.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,6 +56,12 @@ public class ChatRoomService {
                 .role(RoomRole.MEMBER)
                 .build();
         chatRoomMemberRepository.save(member);
+    }
+    /** 방 멤버가 아니면 접근을 거부한다. 방 단위 조회·전송 API 공통 검사 */
+    public void assertMember(Long roomId, Long userId) {
+        if (userId == null || !chatRoomMemberRepository.existsByChatRoomIdAndUserId(roomId, userId)) {
+            throw new AccessDeniedException("채팅방 멤버만 접근할 수 있습니다.");
+        }
     }
     /*내가 참가한 채팅방 List*/
     public List<ChatRoomResponse> getMyRooms(Long userId) {

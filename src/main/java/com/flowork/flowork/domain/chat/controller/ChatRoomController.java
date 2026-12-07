@@ -49,7 +49,10 @@ public class ChatRoomController {
 
     //chat member List
     @GetMapping("/{roomId}/members")
-    public ResponseEntity<List<MemberResponse>> getMembers(@PathVariable Long roomId){
+    public ResponseEntity<List<MemberResponse>> getMembers(
+            @PathVariable Long roomId,
+            @AuthenticationPrincipal CustomUserDetails userDetails){
+        chatRoomService.assertMember(roomId, userDetails.getUserId());
         return ResponseEntity.ok(chatRoomService.getMembers(roomId));
     }
 }

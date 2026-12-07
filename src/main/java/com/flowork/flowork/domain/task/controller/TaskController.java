@@ -1,5 +1,6 @@
 package com.flowork.flowork.domain.task.controller;
 
+import com.flowork.flowork.domain.chat.service.ChatRoomService;
 import com.flowork.flowork.domain.task.dto.CreateTaskRequest;
 import com.flowork.flowork.domain.task.dto.TaskResponse;
 import com.flowork.flowork.domain.task.dto.UpdateTaskStatusRequest;
@@ -19,6 +20,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class TaskController {
     private final TaskService taskService;
+    private final ChatRoomService chatRoomService;
 
     /**
      * Task create
@@ -41,7 +43,10 @@ public class TaskController {
     }
     //채팅방 Task list
     @GetMapping("/rooms/{roomId}/tasks")
-    public ResponseEntity<List<TaskResponse>> getTasksByRoom(@PathVariable Long roomId){
+    public ResponseEntity<List<TaskResponse>> getTasksByRoom(
+            @PathVariable Long roomId,
+            @AuthenticationPrincipal CustomUserDetails userDetails){
+        chatRoomService.assertMember(roomId, userDetails.getUserId());
         return ResponseEntity.ok(taskService.getTasksByRoom(roomId));
     }
 

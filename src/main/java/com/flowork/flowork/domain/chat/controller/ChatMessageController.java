@@ -3,6 +3,7 @@ package com.flowork.flowork.domain.chat.controller;
 import com.flowork.flowork.domain.chat.dto.ChatMessageRequest;
 import com.flowork.flowork.domain.chat.dto.ChatMessageResponse;
 import com.flowork.flowork.domain.chat.entity.Message;
+import com.flowork.flowork.domain.chat.service.ChatRoomService;
 import com.flowork.flowork.domain.chat.service.MentionService;
 import com.flowork.flowork.domain.chat.service.MessageService;
 import com.flowork.flowork.security.CustomUserDetails;
@@ -29,6 +30,7 @@ public class ChatMessageController {
     private final MessageService messageService;
     private final SimpMessagingTemplate messagingTemplate;
     private final MentionService mentionService;
+    private final ChatRoomService chatRoomService;
     /**
      * 메시지 전송
      * 클라이언트: /pub/chat.send로 발행.
@@ -45,6 +47,9 @@ public class ChatMessageController {
         Long userId = userDetails.getUserId();
 
         log.info("메시지 수신 - roomId: {}, sender: {}", request.getRoomId(), userId);
+
+        // 방 멤버만 전송할 수 있다 (JWT만 있으면 아무 방에나 보낼 수 있던 문제 방지)
+        chatRoomService.assertMember(request.getRoomId(), userId);
 
         ChatMessageResponse response = messageService.saveMessage(
                 request.getRoomId(),
@@ -67,9 +72,11 @@ public class ChatMessageController {
     public ResponseEntity<Slice<ChatMessageResponse>> getMessages(
             @PathVariable Long roomId,
             @RequestParam(required = false) Long cursor,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal CustomUserDetails userDetails
     )
     {
+        chatRoomService.assertMember(roomId, userDetails.getUserId());
         return ResponseEntity.ok(messageService.getMessages(roomId,cursor,size));
     }
 }
