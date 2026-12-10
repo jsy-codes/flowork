@@ -167,7 +167,8 @@ class ApiIntegrationTest {
         }
         mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content(json("username", "alice", "email", "alice@test.com", "password", "short")))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("비밀번호는 8~64자여야 합니다."));
         assertThat(userRepository.count()).isZero();
     }
 
