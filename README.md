@@ -299,6 +299,7 @@ MySQL/Redis 없이 실행됩니다. (H2 in-memory + 테스트용 로컬 캐시)
 | 회원가입 username(영문·숫자·밑줄 2~20자)과 비밀번호(8~64자) 검증 |
 | CSV Export 값은 수식 실행(CSV injection)이 되지 않도록 이스케이프된다 |
 | Flyway 마이그레이션 스키마가 JPA 엔티티와 일치한다 (`ddl-auto=validate`) |
+| Flyway 도입 전 DB도 baseline 후 V2부터 적용되어 기동된다 |
 
 ---
 

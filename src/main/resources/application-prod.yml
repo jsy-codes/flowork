@@ -8,6 +8,9 @@ spring:
   # 스키마는 Flyway(db/migration)가 만들고, JPA는 엔티티와 일치하는지 검증만 한다
   flyway:
     enabled: true
+    # Flyway 도입 전에 만든 기존 DB(테이블은 있고 이력 테이블은 없음)는 V1을 건너뛰고 V2부터 적용한다
+    baseline-on-migrate: true
+    baseline-version: 1
 
   jpa:
     hibernate:
