@@ -13,6 +13,8 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class Message {
+    public static final int MAX_CONTENT_LENGTH = 1000;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -23,7 +25,7 @@ public class Message {
     @ManyToOne(fetch = FetchType.LAZY)
     private User sender;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = MAX_CONTENT_LENGTH)
     private String content;
 
     private LocalDateTime createdAt;

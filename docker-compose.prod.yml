@@ -19,7 +19,7 @@ services:
       - flowork-net
 
   backend:
-    build: ./flowork
+    build: .
     environment:
       DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}
       DB_USERNAME: ${MYSQL_USERNAME}

@@ -3,6 +3,9 @@ import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import useChatStore from '../store/chatStore';
 
+// 기본값은 같은 출처의 /ws (운영은 nginx, 로컬은 Vite 프록시). 다른 주소면 VITE_WS_URL로 덮어쓴다.
+const WS_URL = import.meta.env.VITE_WS_URL || '/ws';
+
 const useWebSocket = (roomId, userId) => {
     const clientRef = useRef(null);
     const { addMessage, addNotification } = useChatStore();
@@ -12,7 +15,7 @@ const useWebSocket = (roomId, userId) => {
         if (!token || !roomId) return;
 
         const client = new Client({
-            webSocketFactory: () => new SockJS('http://localhost:8080/ws'),
+            webSocketFactory: () => new SockJS(new URL(WS_URL, window.location.origin).toString()),
             connectHeaders: { Authorization: `Bearer ${token}` },
             onConnect: () => {
                 // 채팅방 구독
