@@ -23,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly=true)
 @RequiredArgsConstructor
 public class MessageService {
+    static final int MAX_PAGE_SIZE = 100;
+
     private final MessageRepository messageRepository;
     private final ChatRoomRepository chatRoomRepository;
     private final UserService userService;
@@ -32,6 +34,7 @@ public class MessageService {
     //** 메시지 저장-WebSocket 핸들러에서 call**
     @Transactional
     public ChatMessageResponse saveMessage(Long roomId, Long senderId, String content) {
+        validateContent(content);
         ChatRoom room = chatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 채팅방입니다."));
         User sender = userService.findById(senderId);
@@ -50,12 +53,24 @@ public class MessageService {
         return ChatMessageResponse.from(message);
     }
 
+    // 빈 메시지와 컬럼 길이를 넘는 메시지는 DB 오류(500) 대신 400으로 거절한다
+    private void validateContent(String content) {
+        if (content == null || content.isBlank()) {
+            throw new IllegalArgumentException("메시지 내용이 비어 있습니다.");
+        }
+        if (content.length() > Message.MAX_CONTENT_LENGTH) {
+            throw new IllegalArgumentException(
+                    "메시지는 " + Message.MAX_CONTENT_LENGTH + "자를 넘을 수 없습니다.");
+        }
+    }
+
     // ** 채팅 내역 - cursor 기반 페이지네이션
     public Slice<ChatMessageResponse> getMessages(Long roomId, Long cursor, int size) {
         ChatRoom room = chatRoomRepository.findById(roomId)
                 .orElseThrow(()-> new IllegalArgumentException("존재하지 않는 채팅방."));
 
-        PageRequest pageable = PageRequest.of(0,size);
+        // 한 번에 조회할 수 있는 개수를 1~MAX_PAGE_SIZE로 제한한다 (size=100000 같은 요청 방지)
+        PageRequest pageable = PageRequest.of(0, Math.max(1, Math.min(size, MAX_PAGE_SIZE)));
 
         Slice<Message> messages = (cursor == null)
                 ? messageRepository.findByChatRoomOrderByIdDesc(room,pageable)
