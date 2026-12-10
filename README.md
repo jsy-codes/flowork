@@ -274,10 +274,8 @@ npm run dev
 | `REDIS_HOST` | Redis 호스트 | localhost (포트 6380) |
 | `JWT_SECRET` | JWT 서명 키 (32자 이상) | 개발용 값 |
 
-`frontend/.env.local`
-```
-VITE_API_URL=http://localhost:8080/api
-```
+프론트엔드는 기본으로 같은 출처의 `/api`, `/ws`를 호출합니다. 로컬은 Vite dev server가, 운영은 nginx가 백엔드(8080)로 프록시하므로 별도 설정이 필요 없습니다.
+백엔드를 다른 주소에 둘 때만 `frontend/.env.local`에 `VITE_API_URL`, `VITE_WS_URL`을 지정합니다.
 
 ---
 
@@ -296,6 +294,11 @@ MySQL/Redis 없이 실행됩니다. (H2 in-memory + 테스트용 로컬 캐시)
 | 팀 건강도(health)도 방 단위로 집계된다 |
 | 트랜잭션이 롤백되면 `activity_log`에 기록이 남지 않는다 |
 | 방 멤버가 아닌 유저는 Task 담당자로 지정할 수 없다 |
+| 방 활동 집계(`/activity`)는 이 방의 로그와 멤버만 보여 준다 |
+| 빈 메시지·1000자 초과 메시지는 거절되고, 채팅 내역 size는 1~100으로 제한된다 |
+| 회원가입 username(영문·숫자·밑줄 2~20자)과 비밀번호(8~64자) 검증 |
+| CSV Export 값은 수식 실행(CSV injection)이 되지 않도록 이스케이프된다 |
+| Flyway 마이그레이션 스키마가 JPA 엔티티와 일치한다 (`ddl-auto=validate`) |
 
 ---
 
@@ -310,6 +313,8 @@ cp .env.example .env
 
 docker-compose -f docker-compose.prod.yml up -d --build
 ```
+
+운영 DB 스키마는 Flyway(`src/main/resources/db/migration`)가 기동 시 생성하고, JPA는 `ddl-auto: validate`로 엔티티와 일치하는지만 검증합니다. 로컬은 개발 편의를 위해 `ddl-auto: update`를 씁니다.
 
 ### 환경변수 (.env)
 ```
