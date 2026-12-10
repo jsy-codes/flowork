@@ -4,6 +4,7 @@ import com.flowork.flowork.domain.activity.entity.ActivityLog;
 import com.flowork.flowork.domain.activity.entity.ActivityType;
 import com.flowork.flowork.domain.activity.event.ActivityLogEvent;
 import com.flowork.flowork.domain.activity.repository.ActivityLogRepository;
+import com.flowork.flowork.domain.chat.repository.ChatRoomMemberRepository;
 import com.flowork.flowork.domain.contribution.evictor.ContributionCacheEvictor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,8 +14,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -24,6 +30,7 @@ public class ActivityLogService {
 
     private final ActivityLogRepository activityLogRepository;
     private final ContributionCacheEvictor cacheEvictor;
+    private final ChatRoomMemberRepository chatRoomMemberRepository;
 
     // 이벤트 리스너
     @Async("activityExecutor")
@@ -75,12 +82,25 @@ public class ActivityLogService {
                 .collect(Collectors.groupingBy(ActivityLog::getType, Collectors.counting()));
     }
 
-    // chatRoom 멤버 전체 집계
-    public Map<Long, Map<ActivityType, Long>> getRoomActivitySummary(List<Long> userIds) {
-        return userIds.stream()
-                .collect(Collectors.toMap(
-                        userId -> userId,
-                        this::getActivitySummary
-                ));
+    /**
+     * 채팅방 멤버별 활동 집계 — 이 방의 로그만, 이 방의 멤버만 센다.
+     * userIds를 주면 그중 방 멤버인 유저만 남긴다 (다른 방 활동이나 외부 유저 활동은 노출하지 않음).
+     * 방 전체를 GROUP BY 한 번으로 집계하므로 유저 수만큼 쿼리가 늘지 않는다.
+     */
+    public Map<Long, Map<ActivityType, Long>> getRoomActivitySummary(Long roomId, List<Long> userIds) {
+        Set<Long> targets = new LinkedHashSet<>(chatRoomMemberRepository.findUserIdsByChatRoomId(roomId));
+        if (userIds != null && !userIds.isEmpty()) {
+            targets.retainAll(new HashSet<>(userIds));
+        }
+
+        Map<Long, Map<ActivityType, Long>> result = new LinkedHashMap<>();
+        targets.forEach(id -> result.put(id, new EnumMap<>(ActivityType.class)));
+        for (Object[] row : activityLogRepository.countGroupByUserAndType(roomId)) {
+            Map<ActivityType, Long> counts = result.get((Long) row[0]);
+            if (counts != null) {
+                counts.put((ActivityType) row[1], (Long) row[2]);
+            }
+        }
+        return result;
     }
 }

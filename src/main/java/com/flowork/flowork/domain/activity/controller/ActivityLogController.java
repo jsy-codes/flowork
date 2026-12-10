@@ -27,13 +27,13 @@ public class ActivityLogController {
         return ResponseEntity.ok(activityLogService.getActivitySummary(userDetails.getUserId()));
     }
 
-    /** 채팅방 멤버 전체 활동 집계 */
+    /** 채팅방 멤버별 활동 집계 (이 방 기준). userIds를 생략하면 멤버 전체 */
     @GetMapping("/rooms/{roomId}/activity")
     public ResponseEntity<Map<Long, Map<ActivityType, Long>>> getRoomActivity(
             @PathVariable Long roomId,
-            @RequestParam List<Long> userIds,
+            @RequestParam(required = false) List<Long> userIds,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         chatRoomService.assertMember(roomId, userDetails.getUserId());
-        return ResponseEntity.ok(activityLogService.getRoomActivitySummary(userIds));
+        return ResponseEntity.ok(activityLogService.getRoomActivitySummary(roomId, userIds));
     }
 }

@@ -133,7 +133,7 @@ public class ContributionService {
         // 데이터 행
         for (ContributionResponse c : contributions) {
             csv.append(c.getUserId()).append(",")
-                    .append(c.getUsername()).append(",")
+                    .append(csvField(c.getUsername())).append(",")
                     .append(c.getMessageCount()).append(",")
                     .append(c.getMentionCount()).append(",")
                     .append(c.getTaskCreatedCount()).append(",")
@@ -142,6 +142,23 @@ public class ContributionService {
         }
 
         return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 사용자가 입력한 문자열을 CSV 칸에 안전하게 넣는다.
+     * - =, +, -, @, 탭, CR로 시작하면 엑셀이 수식으로 실행하므로 앞에 '를 붙인다 (CSV injection 방지)
+     * - 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싸고 내부 따옴표는 두 번 쓴다
+     */
+    static String csvField(String value) {
+        if (value == null) return "";
+        String v = value;
+        if (!v.isEmpty() && "=+-@\t\r".indexOf(v.charAt(0)) >= 0) {
+            v = "'" + v;
+        }
+        if (v.contains(",") || v.contains("\"") || v.contains("\n") || v.contains("\r")) {
+            v = "\"" + v.replace("\"", "\"\"") + "\"";
+        }
+        return v;
     }
     // ContributionService
     private List<ContributionResponse> calculateContributions(Long roomId) {

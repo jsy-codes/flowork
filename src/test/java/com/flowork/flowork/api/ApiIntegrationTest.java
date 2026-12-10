@@ -157,6 +157,22 @@ class ApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("username은 영문·숫자·밑줄 2~20자, 비밀번호는 8~64자가 아니면 400")
+    void signupFieldValidation() throws Exception {
+        String[] badNames = {"a", "=HYPERLINK(1)", "has space", "a".repeat(21)};
+        for (String name : badNames) {
+            mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                            .content(json("username", name, "email", "x@test.com", "password", PW)))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(json("username", "alice", "email", "alice@test.com", "password", "short")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("비밀번호는 8~64자여야 합니다."));
+        assertThat(userRepository.count()).isZero();
+    }
+
+    @Test
     @DisplayName("로그인 실패는 틀린 비밀번호든 없는 이메일이든 똑같이 401")
     void loginFailureIsAlways401() throws Exception {
         signup("alice", "alice@test.com").andExpect(status().isCreated());
@@ -224,6 +240,38 @@ class ApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("방 활동 집계는 이 방의 로그만, 이 방의 멤버만 보여 준다 (다른 방 활동·외부 유저 노출 없음)")
+    void roomActivityIsScopedToRoomAndMembers() throws Exception {
+        String[] hostToken = register("host");
+        signupDirect("bob");
+        signupDirect("outsider");
+        User host = userOf("host");
+        User bob = userOf("bob");
+        User outsider = userOf("outsider");
+        Long roomA = newRoom(host, bob);
+        Long roomB = newRoom(outsider, bob);
+
+        messageService.saveMessage(roomA, bob.getId(), "a1");
+        messageService.saveMessage(roomB, bob.getId(), "b1");
+        messageService.saveMessage(roomB, bob.getId(), "b2");
+        messageService.saveMessage(roomB, outsider.getId(), "b3");
+        waitUntil(() -> activityLogRepository.count() == 4, "MESSAGE_CREATED 로그 4건 기록");
+
+        // 외부 유저 id를 섞어서 요청해도 방 멤버만 남고, bob의 집계는 roomA 기준 1건이다
+        JsonNode body = om.readTree(mvc.perform(bearer(get("/api/rooms/" + roomA + "/activity?userIds="
+                        + bob.getId() + "," + outsider.getId()), hostToken[0]))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(body.has(String.valueOf(outsider.getId()))).isFalse();
+        assertThat(body.get(String.valueOf(bob.getId())).get("MESSAGE_CREATED").asLong()).isEqualTo(1);
+
+        // userIds를 생략하면 방 멤버 전체
+        JsonNode all = om.readTree(mvc.perform(bearer(get("/api/rooms/" + roomA + "/activity"), hostToken[0]))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(all.propertyNames()).containsExactlyInAnyOrder(
+                String.valueOf(host.getId()), String.valueOf(bob.getId()));
+    }
+
+    @Test
     @DisplayName("이미 참가한 방에 다시 참가하면 400")
     void joinTwiceIsBadRequest() throws Exception {
         String[] hostToken = register("host");
@@ -278,6 +326,37 @@ class ApiIntegrationTest {
         Slice<ChatMessageResponse> p3 = messageService.getMessages(roomId, cursor2, 2);
         assertThat(p3.getContent()).extracting(ChatMessageResponse::getContent).containsExactly("m1");
         assertThat(p3.hasNext()).isFalse();
+    }
+
+    @Test
+    @DisplayName("빈 메시지와 1000자를 넘는 메시지는 저장하지 않는다 (DB 오류 대신 검증 예외)")
+    void messageContentValidation() {
+        signupDirect("host");
+        User host = userOf("host");
+        Long roomId = newRoom(host);
+
+        for (String bad : new String[]{null, "", "   ", "x".repeat(Message.MAX_CONTENT_LENGTH + 1)}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> messageService.saveMessage(roomId, host.getId(), bad))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        messageService.saveMessage(roomId, host.getId(), "x".repeat(Message.MAX_CONTENT_LENGTH));
+        assertThat(messageRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("채팅 내역 size는 1~100으로 제한된다")
+    void messagePageSizeIsClamped() throws Exception {
+        String[] hostToken = register("host");
+        User host = userOf("host");
+        Long roomId = newRoom(host);
+        for (int i = 0; i < 3; i++) messageService.saveMessage(roomId, host.getId(), "m" + i);
+
+        assertThat(messageService.getMessages(roomId, null, 0).getContent()).hasSize(1);
+        assertThat(messageService.getMessages(roomId, null, -5).getContent()).hasSize(1);
+        mvc.perform(bearer(get("/api/rooms/" + roomId + "/messages?size=100000"), hostToken[0]))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(100));
     }
 
     @Test

@@ -1,0 +1,9 @@
+# 로컬 파일이 이미지 빌드에 섞이지 않도록 제외한다.
+# 특히 .env.local의 VITE_API_URL(예: http://localhost:8080/api)이 들어가면
+# 운영 빌드가 nginx 프록시 대신 그 주소로 요청을 보내 버린다.
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.local

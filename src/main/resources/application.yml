@@ -11,6 +11,10 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: 6380
 
+  # 로컬은 ddl-auto: update로 빠르게 개발하고, 스키마 마이그레이션(Flyway)은 prod에서만 실행한다
+  flyway:
+    enabled: false
+
   jpa:
     hibernate:
       ddl-auto: update

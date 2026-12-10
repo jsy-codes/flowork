@@ -1,8 +1,12 @@
 import axios from 'axios';
 
+// 기본값은 같은 출처의 /api — 운영은 nginx가, 로컬 개발은 Vite dev server가 백엔드로 프록시한다.
+// 백엔드를 다른 주소에 두는 경우에만 VITE_API_URL로 덮어쓴다.
+export const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+
 const api = axios.create({
-    baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8080/api',
-});//운영 환경 API URL 분리.
+    baseURL: API_BASE_URL,
+});
 // 요청마다 토큰 자동 첨부
 api.interceptors.request.use((config) => {
     const token = localStorage.getItem('accessToken');
@@ -19,7 +23,7 @@ api.interceptors.response.use(
             original._retry = true;
             try {
                 const refreshToken = localStorage.getItem('refreshToken');
-                const { data } = await axios.post('http://localhost:8080/api/auth/refresh', null, {
+                const { data } = await axios.post(`${API_BASE_URL}/auth/refresh`, null, {
                     headers: { Authorization: `Bearer ${refreshToken}` },
                 });
                 localStorage.setItem('accessToken', data.accessToken);
