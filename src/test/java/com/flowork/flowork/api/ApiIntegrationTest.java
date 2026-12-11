@@ -12,7 +12,6 @@ import com.flowork.flowork.domain.chat.repository.ChatRoomRepository;
 import com.flowork.flowork.domain.chat.repository.MentionRepository;
 import com.flowork.flowork.domain.chat.repository.MessageRepository;
 import com.flowork.flowork.domain.chat.service.ChatRoomService;
-import com.flowork.flowork.domain.chat.service.MentionService;
 import com.flowork.flowork.domain.chat.service.MessageService;
 import com.flowork.flowork.domain.task.dto.CreateTaskRequest;
 import com.flowork.flowork.domain.task.dto.TaskResponse;
@@ -20,6 +19,7 @@ import com.flowork.flowork.domain.task.repository.TaskRepository;
 import com.flowork.flowork.domain.task.service.TaskService;
 import com.flowork.flowork.domain.user.entity.User;
 import com.flowork.flowork.domain.user.repository.UserRepository;
+import com.flowork.flowork.support.InMemoryRefreshTokenStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,6 +65,12 @@ class ApiIntegrationTest {
         CacheManager testCacheManager() {
             return new ConcurrentMapCacheManager("contrib:summary", "contrib:health");
         }
+
+        @Bean
+        @Primary
+        InMemoryRefreshTokenStore testRefreshTokenStore() {
+            return new InMemoryRefreshTokenStore();
+        }
     }
 
     private static final String PW = "password1";
@@ -80,9 +86,9 @@ class ApiIntegrationTest {
     @Autowired ActivityLogRepository activityLogRepository;
     @Autowired ChatRoomService chatRoomService;
     @Autowired MessageService messageService;
-    @Autowired MentionService mentionService;
     @Autowired TaskService taskService;
     @Autowired CacheManager cacheManager;
+    @Autowired InMemoryRefreshTokenStore refreshTokenStore;
 
     @BeforeEach
     void clean() {
@@ -94,6 +100,7 @@ class ApiIntegrationTest {
         chatRoomRepository.deleteAll();
         userRepository.deleteAll();
         cacheManager.getCacheNames().forEach(n -> cacheManager.getCache(n).clear());
+        refreshTokenStore.clear();
     }
 
     // ---------- helpers ----------
@@ -213,6 +220,46 @@ class ApiIntegrationTest {
         mvc.perform(bearer(get("/api/rooms"), body.get("accessToken").asText())).andExpect(status().isOk());
     }
 
+    private JsonNode refresh(String refreshToken, int expectedStatus) throws Exception {
+        String res = mvc.perform(bearer(post("/api/auth/refresh"), refreshToken))
+                .andExpect(status().is(expectedStatus)).andReturn().getResponse().getContentAsString();
+        return res.isEmpty() ? null : om.readTree(res);
+    }
+
+    @Test
+    @DisplayName("Refresh Token은 한 번만 쓸 수 있고(회전), 이미 쓴 토큰이 다시 오면 그 유저의 Refresh Token을 모두 폐기한다")
+    void refreshTokenRotationAndReuseDetection() throws Exception {
+        String[] t = register("alice");
+
+        String rotated = refresh(t[1], 200).get("refreshToken").asText();
+        assertThat(rotated).isNotEqualTo(t[1]);
+
+        // 이미 쓴 토큰 재사용 → 401, 그리고 탈취 가능성이 있으므로 최신 토큰까지 폐기
+        refresh(t[1], 401);
+        refresh(rotated, 401);
+
+        // 다시 로그인하면 정상
+        JsonNode relogin = om.readTree(login("alice@test.com", PW).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        refresh(relogin.get("refreshToken").asText(), 200);
+    }
+
+    @Test
+    @DisplayName("로그아웃하면 그 Refresh Token으로 재발급할 수 없고, 다른 기기의 토큰은 그대로 쓸 수 있다")
+    void logoutRevokesRefreshToken() throws Exception {
+        String[] device1 = register("alice");
+        JsonNode device2 = om.readTree(login("alice@test.com", PW).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+
+        mvc.perform(bearer(post("/api/auth/logout"), device1[1])).andExpect(status().isNoContent());
+        refresh(device2.get("refreshToken").asText(), 200);
+        refresh(device1[1], 401);
+
+        // 토큰 없이 호출하거나 이미 폐기된 토큰이어도 로그아웃은 204
+        mvc.perform(post("/api/auth/logout")).andExpect(status().isNoContent());
+        mvc.perform(bearer(post("/api/auth/logout"), device1[1])).andExpect(status().isNoContent());
+    }
+
     // ---------- 방 단위 접근 제어 ----------
 
     @Test
@@ -271,14 +318,72 @@ class ApiIntegrationTest {
                 String.valueOf(host.getId()), String.valueOf(bob.getId()));
     }
 
+    private ResultActions joinWithCode(String token, String code) throws Exception {
+        return mvc.perform(bearer(post("/api/rooms/join"), token)
+                .contentType(MediaType.APPLICATION_JSON).content(json("inviteCode", code)));
+    }
+
+    private String inviteCodeOf(Long roomId) {
+        return chatRoomRepository.findById(roomId).orElseThrow().getInviteCode();
+    }
+
     @Test
-    @DisplayName("이미 참가한 방에 다시 참가하면 400")
-    void joinTwiceIsBadRequest() throws Exception {
+    @DisplayName("방 참가는 초대 코드로만: 틀린 코드는 400, 맞는 코드면 참가, 이미 참가했으면 400")
+    void joinRequiresInviteCode() throws Exception {
         String[] hostToken = register("host");
+        String[] bobToken = register("bob");
         Long roomId = newRoom(userOf("host"));
 
-        mvc.perform(bearer(post("/api/rooms/" + roomId + "/join"), hostToken[0]))
-                .andExpect(status().isBadRequest());
+        // 방 id만으로 참가하던 예전 경로는 없다
+        mvc.perform(bearer(post("/api/rooms/" + roomId + "/join"), bobToken[0]))
+                .andExpect(status().is4xxClientError());
+        joinWithCode(bobToken[0], "WRONGCODE1").andExpect(status().isBadRequest());
+        assertThat(chatRoomMemberRepository.existsByChatRoomIdAndUserId(roomId, userOf("bob").getId())).isFalse();
+
+        // 소문자로 입력해도 참가된다
+        joinWithCode(bobToken[0], inviteCodeOf(roomId).toLowerCase())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(roomId));
+        assertThat(chatRoomMemberRepository.existsByChatRoomIdAndUserId(roomId, userOf("bob").getId())).isTrue();
+
+        joinWithCode(bobToken[0], inviteCodeOf(roomId)).andExpect(status().isBadRequest());
+        joinWithCode(hostToken[0], inviteCodeOf(roomId)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("초대 코드 재발급은 방장만 가능하고, 재발급하면 이전 코드는 무효가 된다")
+    void regenerateInviteCode() throws Exception {
+        String[] hostToken = register("host");
+        String[] bobToken = register("bob");
+        String[] carolToken = register("carol");
+        Long roomId = newRoom(userOf("host"), userOf("bob"));
+        String oldCode = inviteCodeOf(roomId);
+
+        mvc.perform(bearer(post("/api/rooms/" + roomId + "/invite-code"), bobToken[0]))
+                .andExpect(status().isForbidden());
+        mvc.perform(bearer(post("/api/rooms/" + roomId + "/invite-code"), carolToken[0]))
+                .andExpect(status().isForbidden());
+
+        String newCode = om.readTree(mvc.perform(bearer(post("/api/rooms/" + roomId + "/invite-code"), hostToken[0]))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .get("inviteCode").asText();
+        assertThat(newCode).isNotEqualTo(oldCode).hasSize(10);
+
+        joinWithCode(carolToken[0], oldCode).andExpect(status().isBadRequest());
+        joinWithCode(carolToken[0], newCode).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("내 방 목록에는 초대 코드가 포함되고, 외부인은 방 데이터로 코드를 얻을 수 없다")
+    void inviteCodeVisibleToMembersOnly() throws Exception {
+        String[] hostToken = register("host");
+        String[] outsiderToken = register("outsider");
+        Long roomId = newRoom(userOf("host"));
+
+        mvc.perform(bearer(get("/api/rooms"), hostToken[0]))
+                .andExpect(jsonPath("$[0].inviteCode").value(inviteCodeOf(roomId)));
+        mvc.perform(bearer(get("/api/rooms"), outsiderToken[0]))
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
@@ -369,10 +474,8 @@ class ApiIntegrationTest {
         User bob = userOf("bob");
         Long roomId = newRoom(host, bob);
 
-        ChatMessageResponse saved = messageService.saveMessage(roomId, host.getId(),
-                "@bob @bob 확인 부탁 @host @ghost @outsider");
-        Message message = messageService.findById(saved.getId());
-        mentionService.processMentions(message, host);
+        // 메시지 저장과 함께 멘션도 처리된다
+        messageService.saveMessage(roomId, host.getId(), "@bob @bob 확인 부탁 @host @ghost @outsider");
 
         assertThat(mentionRepository.findAll()).hasSize(1);
         assertThat(mentionRepository.findAll().get(0).getMentioned().getId()).isEqualTo(bob.getId());

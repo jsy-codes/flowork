@@ -77,6 +77,7 @@
 
 ### 인증
 - JWT 기반 Stateless 인증 (Access Token + Refresh Token)
+- Refresh Token 회전(1회용)·재사용 감지·로그아웃 시 폐기 (Redis 저장)
 - WebSocket 연결 시 JWT 검증 (StompChannelInterceptor)
 
 ---
@@ -128,7 +129,8 @@ Spring Boot Backend
 Redis
   ├── users:online:{userId}     — 온라인 상태
   ├── read:{roomId}:{userId}    — 읽음 처리
-  └── contrib:summary:{roomId}  — 기여 집계 캐시
+  ├── contrib:summary:{roomId}  — 기여 집계 캐시
+  └── refresh:{jti}             — 발급한 Refresh Token (회전·폐기용)
 
 MySQL
   └── user / chat_room / message / mention / task / activity_log
@@ -166,7 +168,18 @@ Task를 완료했다가 진행중으로 되돌릴 수 있으므로, "완료 Task
 집계 결과는 Redis에 캐싱(TTL 10분)합니다. 로그 저장과 Task 상태 변경이 커밋된 뒤에 해당 방의 캐시만 지웁니다.
 `CacheErrorHandler`로 Redis 장애 시에도 DB 조회로 응답합니다.
 
-**5. 점수가 아니라 breakdown을 공개한다**
+**5. Refresh Token은 1회용으로 회전하고, 재사용되면 전부 폐기한다**
+Refresh Token에 jti를 넣고 Redis에 기록합니다. 재발급할 때마다 새 토큰을 주고 쓴 토큰은 `GETDEL`로 지워서, 같은 토큰으로 동시에 요청해도 한쪽만 성공합니다.
+서명은 유효한데 저장소에 없는 토큰이 오면 탈취 후 재사용으로 보고 그 유저의 Refresh Token을 모두 폐기합니다. 프론트는 동시에 여러 요청이 401을 받아도 refresh를 한 번만 보냅니다.
+로그아웃은 Refresh Token을 폐기하고, Access Token은 stateless라 만료(30분)까지 유효합니다.
+
+**6. 메시지와 멘션은 한 트랜잭션, 알림은 커밋 후에 보낸다**
+메시지와 멘션을 같은 트랜잭션에서 저장하고, 멘션 알림(STOMP)과 활동 로그는 `AFTER_COMMIT` 이벤트로 보냅니다. 롤백된 메시지에 알림이 나가지 않습니다.
+
+**7. 방 참가는 초대 코드로만 한다**
+방 id는 순차 숫자라 추측할 수 있으므로, 방 id만으로는 참가할 수 없고 멤버에게 받은 초대 코드가 필요합니다. 코드가 유출되면 방장이 재발급해서 이전 코드를 무효화합니다.
+
+**8. 점수가 아니라 breakdown을 공개한다**
 단일 점수 대신 메시지·멘션·Task 생성/완료를 항목별로 보여 줘서, 점수 최적화 행동이 드러나도록 했습니다.
 
 ---
@@ -176,7 +189,7 @@ Task를 완료했다가 진행중으로 되돌릴 수 있으므로, "완료 Task
 | 테이블 | 주요 컬럼 |
 |---|---|
 | user | id, username, email, password, role, created_at |
-| chat_room | id, name, type, created_at |
+| chat_room | id, name, type, invite_code, created_at |
 | chat_room_member | id, chat_room_id, user_id, role, joined_at |
 | message | id, chat_room_id, sender_id, content, created_at |
 | mention | id, message_id, mentioner_id, mentioned_id, created_at |
@@ -192,14 +205,16 @@ Task를 완료했다가 진행중으로 되돌릴 수 있으므로, "완료 Task
 |---|---|---|
 | POST | `/api/auth/signup` | 회원가입 |
 | POST | `/api/auth/login` | 로그인 → 토큰 발급 |
-| POST | `/api/auth/refresh` | Access Token 재발급 |
+| POST | `/api/auth/refresh` | 토큰 재발급 (Refresh Token 회전) |
+| POST | `/api/auth/logout` | 로그아웃 (Refresh Token 폐기) |
 
 ### 채팅방
 | Method | URL | 설명 |
 |---|---|---|
 | GET | `/api/rooms` | 내 채팅방 목록 |
 | POST | `/api/rooms` | 채팅방 생성 |
-| POST | `/api/rooms/{id}/join` | 채팅방 참가 |
+| POST | `/api/rooms/join` | 초대 코드로 채팅방 참가 |
+| POST | `/api/rooms/{id}/invite-code` | 초대 코드 재발급 (방장) |
 | GET | `/api/rooms/{id}/members` | 멤버 목록 |
 | GET | `/api/rooms/{id}/messages` | 채팅 내역 (cursor 페이지네이션) |
 
@@ -299,7 +314,11 @@ MySQL/Redis 없이 실행됩니다. (H2 in-memory + 테스트용 로컬 캐시)
 | 회원가입 username(영문·숫자·밑줄 2~20자)과 비밀번호(8~64자) 검증 |
 | CSV Export 값은 수식 실행(CSV injection)이 되지 않도록 이스케이프된다 |
 | Flyway 마이그레이션 스키마가 JPA 엔티티와 일치한다 (`ddl-auto=validate`) |
-| Flyway 도입 전 DB도 baseline 후 V2부터 적용되어 기동된다 |
+| Flyway 도입 전 DB도 baseline 후 V2부터 적용되어 기동되고, 기존 방에 초대 코드가 채워진다 |
+| 방 참가는 초대 코드로만 되고, 재발급하면 이전 코드는 무효가 된다 (재발급은 방장만) |
+| Refresh Token은 한 번만 쓸 수 있고, 재사용되면 그 유저의 Refresh Token이 모두 폐기된다 |
+| 로그아웃한 Refresh Token으로는 재발급할 수 없고 다른 기기 토큰은 유지된다 |
+| 메시지·멘션은 함께 커밋되고, 롤백되면 멘션 알림이 나가지 않는다 |
 
 ---
 
