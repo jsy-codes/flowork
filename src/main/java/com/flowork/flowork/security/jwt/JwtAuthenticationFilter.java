@@ -27,11 +27,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String token = extractToken(request);
-        log.info("JWT 필터 진입 - URI: {}", request.getRequestURI());
 
         if (token != null && jwtTokenProvider.validateAccessToken(token)) {
             String email = jwtTokenProvider.getEmail(token);
-            log.info("인증 처리 중 - email: {}", email);
             UserDetails userDetails = userDetailsService.loadUserByUsername(email);
 
             UsernamePasswordAuthenticationToken authentication =

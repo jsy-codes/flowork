@@ -127,6 +127,23 @@ class ContributionIntegrationTest {
     // ---------- tests ----------
 
     @Test
+    @DisplayName("이미 완료된 Task를 다시 완료로 바꿔도 완료 시각(소요 시간)은 바뀌지 않는다")
+    void recompletingKeepsCompletedAt() throws Exception {
+        User host = newUser("host");
+        User dev = newUser("dev");
+        Long roomId = newRoom(host, dev);
+        TaskResponse task = newTask(roomId, host, dev);
+
+        TaskResponse first = taskService.updateStatus(task.getId(), TaskStatus.COMPLETED, dev.getId());
+        Thread.sleep(20);
+        TaskResponse again = taskService.updateStatus(task.getId(), TaskStatus.COMPLETED, dev.getId());
+
+        // DB 저장 정밀도(마이크로초) 차이를 없애려고 밀리초로 비교한다. 다시 완료했다면 20ms 이상 차이가 난다
+        assertThat(again.getCompletedAt().truncatedTo(java.time.temporal.ChronoUnit.MILLIS))
+                .isEqualTo(first.getCompletedAt().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+    }
+
+    @Test
     @DisplayName("완료 Task 수는 로그가 아니라 현재 상태 기준 - 완료 후 되돌리면 차감, 로그는 이력으로 남는다")
     void completedCountFollowsCurrentState() {
         User host = newUser("host");

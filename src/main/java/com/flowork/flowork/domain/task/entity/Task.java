@@ -41,7 +41,9 @@ public class Task {
         this.createdAt = LocalDateTime.now();
         this.status = TaskStatus.PENDING;
     }
+    /** 같은 상태로 다시 바꾸는 요청은 무시한다 (완료 → 완료로 completedAt·소요 시간이 바뀌지 않게) */
     public void updateStatus(TaskStatus status) {
+        if (this.status == status) return;
         this.status = status;
         this.completedAt = (status == TaskStatus.COMPLETED) ? LocalDateTime.now() : null;
     }

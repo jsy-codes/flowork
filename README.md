@@ -288,6 +288,7 @@ npm run dev
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | MySQL 접속 정보 | localhost:3308 / root / 개발용 |
 | `REDIS_HOST` | Redis 호스트 | localhost (포트 6380) |
 | `JWT_SECRET` | JWT 서명 키 (32자 이상) | 개발용 값 |
+| `CORS_ALLOWED_ORIGINS` | REST·WebSocket 공통 허용 출처 (쉼표 구분) | `http://localhost:5173` (운영 기본값은 비움 = 같은 출처만) |
 
 프론트엔드는 기본으로 같은 출처의 `/api`, `/ws`를 호출합니다. 로컬은 Vite dev server가, 운영은 nginx가 백엔드(8080)로 프록시하므로 별도 설정이 필요 없습니다.
 백엔드를 다른 주소에 둘 때만 `frontend/.env.local`에 `VITE_API_URL`, `VITE_WS_URL`을 지정합니다.
@@ -319,6 +320,8 @@ MySQL/Redis 없이 실행됩니다. (H2 in-memory + 테스트용 로컬 캐시)
 | Refresh Token은 한 번만 쓸 수 있고, 재사용되면 그 유저의 Refresh Token이 모두 폐기된다 |
 | 로그아웃한 Refresh Token으로는 재발급할 수 없고 다른 기기 토큰은 유지된다 |
 | 메시지·멘션은 함께 커밋되고, 롤백되면 멘션 알림이 나가지 않는다 |
+| 이미 완료된 Task를 다시 완료로 바꿔도 소요 시간이 바뀌지 않는다 |
+| CORS는 설정된 출처만 허용한다 (WebSocket과 같은 목록) |
 
 ---
 

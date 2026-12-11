@@ -41,7 +41,7 @@ public class StompChannelInterceptor implements ChannelInterceptor {
         // CONNECT 시 JWT 검증
         if (StompCommand.CONNECT.equals(accessor.getCommand())) {
             String token = extractToken(accessor);
-            log.info("WS CONNECT 시도 - token: {}", token != null ? "있음" : "없음");
+            log.debug("WS CONNECT 시도 - token: {}", token != null ? "있음" : "없음");
 
             if (token == null || !jwtTokenProvider.validateAccessToken(token)) {
                 throw new IllegalArgumentException("유효하지 않은 토큰입니다.");
@@ -60,7 +60,7 @@ public class StompChannelInterceptor implements ChannelInterceptor {
             // Redis에 온라인 상태 기록 — TTL 30분 (접속 끊기면 자동 만료)
             String redisKey = "users:online:" + userId;
             redisTemplate.opsForValue().set(redisKey, "true", 30, TimeUnit.MINUTES);
-            log.info("유저 온라인 상태 기록 - userId: {}", userId);
+            log.debug("유저 온라인 상태 기록 - userId: {}", userId);
         }
 
         // SUBSCRIBE 시 구독 권한 검사: 방 토픽은 멤버만, 개인 토픽은 본인만
@@ -74,7 +74,7 @@ public class StompChannelInterceptor implements ChannelInterceptor {
                 CustomUserDetails userDetails = (CustomUserDetails) auth.getPrincipal();
                 String redisKey = "users:online:" + userDetails.getUserId();
                 redisTemplate.delete(redisKey);
-                log.info("유저 오프라인 처리 - userId: {}", userDetails.getUserId());
+                log.debug("유저 오프라인 처리 - userId: {}", userDetails.getUserId());
             }
         }
 

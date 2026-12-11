@@ -1,5 +1,6 @@
 package com.flowork.flowork.security.config;
 
+import com.flowork.flowork.common.config.CorsProperties;
 import com.flowork.flowork.security.CustomUserDetailsService;
 import com.flowork.flowork.security.jwt.JwtAuthenticationFilter;
 import com.flowork.flowork.security.jwt.JwtTokenProvider;
@@ -30,6 +31,7 @@ public class SecurityConfig {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final CustomUserDetailsService userDetailsService;
+    private final CorsProperties corsProperties;
 
     @Bean
     public static BCryptPasswordEncoder bCryptPasswordEncoder() { // static 유지 — 초기화 순서 보장
@@ -60,7 +62,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:5173")); // 프론트 주소
+        config.setAllowedOrigins(corsProperties.allowedOrigins()); // app.cors.allowed-origins (WebSocket과 공유)
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
@@ -69,4 +71,4 @@ public class SecurityConfig {
         source.registerCorsConfiguration("/**", config);
         return source;
     }
-}
+}

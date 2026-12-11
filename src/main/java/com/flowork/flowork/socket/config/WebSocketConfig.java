@@ -1,5 +1,6 @@
 package com.flowork.flowork.socket.config;
 
+import com.flowork.flowork.common.config.CorsProperties;
 import com.flowork.flowork.security.StompChannelInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
@@ -14,11 +15,13 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 @RequiredArgsConstructor
 public class WebSocketConfig  implements WebSocketMessageBrokerConfigurer {
     private final StompChannelInterceptor stompChannelInterceptor;
+    private final CorsProperties corsProperties;
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry){
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*")
+                // REST(CORS)와 같은 허용 목록. 같은 출처(nginx 프록시)는 목록과 상관없이 허용된다
+                .setAllowedOrigins(corsProperties.allowedOrigins().toArray(String[]::new))
                 .withSockJS();
 
     }
