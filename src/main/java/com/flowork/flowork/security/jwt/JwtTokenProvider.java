@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.util.Date;
+import java.util.UUID;
 
 @Slf4j
 @Component
@@ -35,13 +36,23 @@ public class JwtTokenProvider {
         return buildToken(userId, email, accessTokenExpMs, TYPE_ACCESS);
     }
 
+    /** Refresh Token에는 jti(고유 id)를 넣어 서버 저장소에서 한 장씩 회전·폐기할 수 있게 한다. */
     public String generateRefreshToken(Long userId, String email) {
         return buildToken(userId, email, refreshTokenExpMs, TYPE_REFRESH);
+    }
+
+    public long getRefreshTokenExpMs() {
+        return refreshTokenExpMs;
+    }
+
+    public String getTokenId(String token) {
+        return getClaims(token).getId();
     }
 
     private String buildToken(Long userId, String email, long expMs, String type) {
         Date now = new Date();
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))   // 0.12.x: setSubject =>subject
                 .claim("email", email)
                 .claim(CLAIM_TYPE, type)

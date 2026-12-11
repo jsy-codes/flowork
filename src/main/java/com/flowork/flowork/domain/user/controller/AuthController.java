@@ -3,8 +3,9 @@ package com.flowork.flowork.domain.user.controller;
 import com.flowork.flowork.domain.user.dto.auth.AuthResponse;
 import com.flowork.flowork.domain.user.dto.auth.LoginRequest;
 import com.flowork.flowork.domain.user.dto.auth.SignupRequest;
+import com.flowork.flowork.domain.user.entity.User;
+import com.flowork.flowork.domain.user.service.AuthTokenService;
 import com.flowork.flowork.domain.user.service.UserService;
-import com.flowork.flowork.security.jwt.JwtTokenProvider;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -15,8 +16,10 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
 public class AuthController {
+    private static final String BEARER = "Bearer ";
+
     private final UserService userService;
-    private final JwtTokenProvider jwtTokenProvider;
+    private final AuthTokenService authTokenService;
 
     //register
     @PostMapping("/signup")
@@ -26,34 +29,37 @@ public class AuthController {
                 .status(HttpStatus.CREATED)
                 .build();
     }
+
     @PostMapping("/login") //login ==> providing access + refresh token
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request){
+        User user;
         try {
-            // 없는 이메일과 틀린 비밀번호를 같은 401로 응답한다 (계정 존재 여부 노출 방지)
-            return ResponseEntity.ok(
-                    userService.login(request.getEmail(), request.getPassword(), jwtTokenProvider));
+            user = userService.authenticate(request.getEmail(), request.getPassword());
         } catch (IllegalArgumentException e) {
-            return ResponseEntity
-                    .status(HttpStatus.UNAUTHORIZED) //401
-                    .build();
+            // 없는 이메일과 틀린 비밀번호를 같은 401로 응답한다 (계정 존재 여부 노출 방지)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
+        return ResponseEntity.ok(authTokenService.issue(user.getId(), user.getEmail()));
     }
-    //Refresh Token으로 Access Token 재발급
+
+    /** Refresh Token 회전: 새 토큰 쌍을 주고 쓴 토큰은 폐기한다. 이미 쓴 토큰이면 401 + 전체 폐기 */
     @PostMapping("/refresh")
-    public ResponseEntity<AuthResponse> refresh(@RequestHeader("Authorization") String bearerToken){
-        String refreshToken = bearerToken.replace("Bearer ", "");
-        if(!jwtTokenProvider.validateRefreshToken(refreshToken)){
-            return ResponseEntity.
-                    status(HttpStatus.UNAUTHORIZED)//401
-                    .build();
-        }
-        Long userId = jwtTokenProvider.getUserId(refreshToken);
-        String email = jwtTokenProvider.getEmail(refreshToken);
-
-        String newAccessToken = jwtTokenProvider.generateAccessToken(userId, email);
-        String newRefreshToken = jwtTokenProvider.generateRefreshToken(userId, email);
-
-        return ResponseEntity.ok(new AuthResponse(newAccessToken, newRefreshToken));
+    public ResponseEntity<AuthResponse> refresh(
+            @RequestHeader(value = "Authorization", required = false) String bearerToken){
+        return authTokenService.rotate(stripBearer(bearerToken))
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
     }
 
+    /** 로그아웃: Refresh Token 폐기. 이미 만료·폐기된 토큰이어도 204 */
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @RequestHeader(value = "Authorization", required = false) String bearerToken){
+        authTokenService.logout(stripBearer(bearerToken));
+        return ResponseEntity.noContent().build();
+    }
+
+    private static String stripBearer(String header) {
+        return (header != null && header.startsWith(BEARER)) ? header.substring(BEARER.length()) : "";
+    }
 }
