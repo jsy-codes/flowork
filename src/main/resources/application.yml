@@ -30,3 +30,8 @@ jwt:
 
 server:
   port: 8080
+
+# REST(CORS)·WebSocket 공통 허용 출처. 로컬은 Vite dev server를 직접 열 때를 대비해 5173을 허용한다
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}

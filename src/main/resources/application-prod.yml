@@ -29,3 +29,8 @@ jwt:
 
 server:
   port: 8080
+
+# 운영은 nginx가 같은 출처로 프록시하므로 기본은 비움. 다른 도메인에서 호출할 때만 쉼표로 추가
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}

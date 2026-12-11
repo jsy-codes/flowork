@@ -260,6 +260,21 @@ class ApiIntegrationTest {
         mvc.perform(bearer(post("/api/auth/logout"), device1[1])).andExpect(status().isNoContent());
     }
 
+    @Test
+    @DisplayName("CORS는 app.cors.allowed-origins에 있는 출처만 허용한다 (WebSocket도 같은 목록 사용)")
+    void corsAllowsConfiguredOriginsOnly() throws Exception {
+        mvc.perform(options("/api/rooms")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+
+        mvc.perform(options("/api/rooms")
+                        .header("Origin", "http://evil.example.com")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isForbidden());
+    }
+
     // ---------- 방 단위 접근 제어 ----------
 
     @Test
