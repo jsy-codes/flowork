@@ -43,7 +43,7 @@ public class ChatMessageController {
         CustomUserDetails userDetails = (CustomUserDetails) auth.getPrincipal();
         Long userId = userDetails.getUserId();
 
-        log.info("메시지 수신 - roomId: {}, sender: {}", request.getRoomId(), userId);
+        log.debug("메시지 수신 - roomId: {}, sender: {}", request.getRoomId(), userId);
 
         // 방 멤버만 전송할 수 있다 (JWT만 있으면 아무 방에나 보낼 수 있던 문제 방지)
         chatRoomService.assertMember(request.getRoomId(), userId);

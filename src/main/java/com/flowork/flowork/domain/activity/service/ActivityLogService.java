@@ -51,7 +51,7 @@ public class ActivityLogService {
         try {
             activityLogRepository.save(logEntry);
 
-            log.info("ActivityLog 기록 - userId: {}, type: {}, referenceId: {}",
+            log.debug("ActivityLog 기록 - userId: {}, type: {}, referenceId: {}",
                     logEntry.getUserId(),
                     logEntry.getType(),
                     logEntry.getReferenceId());
