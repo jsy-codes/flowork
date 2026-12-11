@@ -31,6 +31,15 @@ function ChatPage() {
             <div style={styles.sidebar}>
                 <ChatRoomList onSelectRoom={setCurrentRoom} />
                 <div style={styles.sidebarBottom}>
+                    {currentRoom?.inviteCode && (
+                        <button
+                            style={styles.inviteBtn}
+                            title="클릭해서 복사"
+                            onClick={() => navigator.clipboard?.writeText(currentRoom.inviteCode)}
+                        >
+                            초대 코드 <b>{currentRoom.inviteCode}</b>
+                        </button>
+                    )}
                     {currentRoom && (
                         <button style={styles.dashBtn} onClick={() => navigate(`/dashboard/${currentRoom.id}`)}>
                             📊 기여 대시보드
@@ -53,6 +62,7 @@ const styles = {
     container: { display: 'flex', height: '100vh' },
     sidebar: { display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: '#1a1a2e' },
     sidebarBottom: { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' },
+    inviteBtn: { padding: '8px', background: 'transparent', color: '#ccc', border: '1px dashed #555', borderRadius: '8px', cursor: 'pointer', fontSize: '12px' },
     dashBtn: { padding: '10px', background: '#4f46e5', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '13px' },
     logoutBtn: { padding: '10px', background: 'transparent', color: '#aaa', border: '1px solid #444', borderRadius: '8px', cursor: 'pointer', fontSize: '13px' },
 };
