@@ -2,6 +2,7 @@ package com.flowork.flowork.domain.chat.controller;
 
 import com.flowork.flowork.domain.chat.dto.ChatRoomResponse;
 import com.flowork.flowork.domain.chat.dto.CreateRoomRequest;
+import com.flowork.flowork.domain.chat.dto.JoinRoomRequest;
 import com.flowork.flowork.domain.chat.dto.MemberResponse;
 import com.flowork.flowork.domain.chat.service.ChatRoomService;
 import com.flowork.flowork.security.CustomUserDetails;
@@ -36,13 +37,21 @@ public class ChatRoomController {
         return ResponseEntity.ok(response);
     }
 
-    //participate Chat
-    @PostMapping("/{roomId}/join")
-    public ResponseEntity<Void> joinRoom(
+    // 초대 코드로 참가 (방 id만으로는 참가할 수 없다)
+    @PostMapping("/join")
+    public ResponseEntity<ChatRoomResponse> joinRoom(
+            @Valid @RequestBody JoinRoomRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails){
+        return ResponseEntity.ok(
+                chatRoomService.joinByInviteCode(request.getInviteCode(), userDetails.getUserId()));
+    }
+
+    // 초대 코드 재발급 (방장만)
+    @PostMapping("/{roomId}/invite-code")
+    public ResponseEntity<ChatRoomResponse> regenerateInviteCode(
             @PathVariable Long roomId,
             @AuthenticationPrincipal CustomUserDetails userDetails){
-        chatRoomService.joinRoom(roomId, userDetails.getUserId());
-        return ResponseEntity.ok().build();//응답은 존재, body없음. Void
+        return ResponseEntity.ok(chatRoomService.regenerateInviteCode(roomId, userDetails.getUserId()));
     }
 
 

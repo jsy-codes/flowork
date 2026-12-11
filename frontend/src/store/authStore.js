@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { logout as logoutApi } from '../api/auth';
 
 const useAuthStore = create((set) => ({
     user: null,
@@ -11,6 +12,8 @@ const useAuthStore = create((set) => ({
     },
 
     logout: () => {
+        const refreshToken = localStorage.getItem('refreshToken');
+        if (refreshToken) logoutApi(refreshToken).catch(() => {});
         localStorage.clear();
         set({ user: null, accessToken: null });
     },

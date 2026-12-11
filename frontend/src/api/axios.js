@@ -14,21 +14,40 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-// 401 시 refresh 재시도
+// 동시에 여러 요청이 401을 받아도 refresh는 한 번만 보낸다.
+// Refresh Token은 한 번 쓰면 폐기(회전)되므로, 같은 토큰으로 두 번 요청하면 서버가 재사용으로 보고 전부 폐기한다.
+let refreshPromise = null;
+
+const refreshTokens = () => {
+    if (!refreshPromise) {
+        const refreshToken = localStorage.getItem('refreshToken');
+        refreshPromise = axios
+            .post(`${API_BASE_URL}/auth/refresh`, null, {
+                headers: { Authorization: `Bearer ${refreshToken}` },
+            })
+            .then(({ data }) => {
+                localStorage.setItem('accessToken', data.accessToken);
+                localStorage.setItem('refreshToken', data.refreshToken);
+                return data.accessToken;
+            })
+            .finally(() => {
+                refreshPromise = null;
+            });
+    }
+    return refreshPromise;
+};
+
+// 401 시 refresh 후 원래 요청 재시도
 api.interceptors.response.use(
     (response) => response,
     async (error) => {
         const original = error.config;
-        if (error.response?.status === 401 && !original._retry) {
+        const isAuthCall = original?.url?.startsWith('/auth/');
+        if (error.response?.status === 401 && !original._retry && !isAuthCall) {
             original._retry = true;
             try {
-                const refreshToken = localStorage.getItem('refreshToken');
-                const { data } = await axios.post(`${API_BASE_URL}/auth/refresh`, null, {
-                    headers: { Authorization: `Bearer ${refreshToken}` },
-                });
-                localStorage.setItem('accessToken', data.accessToken);
-                localStorage.setItem('refreshToken', data.refreshToken);
-                original.headers.Authorization = `Bearer ${data.accessToken}`;
+                const accessToken = await refreshTokens();
+                original.headers.Authorization = `Bearer ${accessToken}`;
                 return api(original);
             } catch {
                 localStorage.clear();

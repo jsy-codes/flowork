@@ -1,6 +1,7 @@
 package com.flowork.flowork.common.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -15,6 +16,7 @@ import java.util.Map;
  * - 중복 가입, 존재하지 않는 방, 이미 참가한 방 등 입력/상태 오류 → 400
  * - 요청 값 검증(@Valid) 실패 → 400, 첫 번째 필드 오류 메시지를 그대로 전달 (프론트가 사유를 보여 줄 수 있게)
  * - 방 멤버가 아닌 접근 → 403
+ * - 동시 요청으로 유니크 제약에 걸린 경우(예: 같은 방 동시 참가) → 409
  */
 @Slf4j
 @RestControllerAdvice
@@ -32,6 +34,12 @@ public class GlobalExceptionHandler {
                 .map(err -> err.getDefaultMessage() != null ? err.getDefaultMessage() : err.getField() + " 값이 올바르지 않습니다.")
                 .orElse("요청 값이 올바르지 않습니다.");
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", message));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, String>> handleConflict(DataIntegrityViolationException e) {
+        log.warn("데이터 무결성 위반: {}", e.getMostSpecificCause().getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", "이미 처리된 요청입니다."));
     }
 
     @ExceptionHandler(AccessDeniedException.class)
