@@ -2,9 +2,7 @@ package com.flowork.flowork.domain.chat.controller;
 
 import com.flowork.flowork.domain.chat.dto.ChatMessageRequest;
 import com.flowork.flowork.domain.chat.dto.ChatMessageResponse;
-import com.flowork.flowork.domain.chat.entity.Message;
 import com.flowork.flowork.domain.chat.service.ChatRoomService;
-import com.flowork.flowork.domain.chat.service.MentionService;
 import com.flowork.flowork.domain.chat.service.MessageService;
 import com.flowork.flowork.security.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +27,6 @@ import java.security.Principal;
 public class ChatMessageController {
     private final MessageService messageService;
     private final SimpMessagingTemplate messagingTemplate;
-    private final MentionService mentionService;
     private final ChatRoomService chatRoomService;
     /**
      * 메시지 전송
@@ -51,15 +48,12 @@ public class ChatMessageController {
         // 방 멤버만 전송할 수 있다 (JWT만 있으면 아무 방에나 보낼 수 있던 문제 방지)
         chatRoomService.assertMember(request.getRoomId(), userId);
 
+        // 메시지 + 멘션 저장은 한 트랜잭션, 멘션 알림·활동 로그는 커밋 후 전송된다
         ChatMessageResponse response = messageService.saveMessage(
                 request.getRoomId(),
                 userId,
                 request.getContent()
         );
-
-        //mention 처리 - 메시지 저장후
-        Message message = messageService.findById(response.getId());
-        mentionService.processMentions(message,userDetails.getUser());
 
         messageService.updateLastRead(request.getRoomId(), userId, response.getId());
         messagingTemplate.convertAndSend("/topic/room." + request.getRoomId(), response);

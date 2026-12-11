@@ -30,6 +30,7 @@ public class MessageService {
     private final UserService userService;
     private final RedisTemplate<String, String> redisTemplate;
     private final ApplicationEventPublisher eventPublisher;
+    private final MentionService mentionService;
 
     //** 메시지 저장-WebSocket 핸들러에서 call**
     @Transactional
@@ -49,6 +50,9 @@ public class MessageService {
         // MESSAGE_CREATED 이벤트 발행
         eventPublisher.publishEvent(
                 new ActivityLogEvent(senderId,roomId, ActivityType.MESSAGE_CREATED, message.getId()));
+
+        // 멘션도 같은 트랜잭션에서 저장한다: 메시지만 저장되고 멘션이 빠지는 일이 없다
+        mentionService.processMentions(message, sender);
 
         return ChatMessageResponse.from(message);
     }
